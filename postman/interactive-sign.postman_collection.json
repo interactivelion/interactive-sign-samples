@@ -1,0 +1,1714 @@
+{
+  "info": {
+    "name": "Interactive Sign API",
+    "description": "Interactive Sign's REST API for electronic signatures. Set apiKeyId and apiKeySecret to an application key from the portal (Developers, Applications); the collection's pre-request script signs every call. Start with a test key (isk_test_): test envelopes are free, watermarked and never count toward a plan.\n\nDocumentation: https://www.interactivesign.app/developers/",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Interactive Sign request signing (https://www.interactivesign.app/developers/api-contract/).",
+          "// Signs every request with X-IS-Key, X-IS-Timestamp, X-IS-Nonce and X-IS-Signature, an HMAC-SHA256 over",
+          "// timestamp, nonce, method, path and query, and the raw body, each joined by a line feed.",
+          "// GET /health and POST /verify are public and are not signed.",
+          "const cryptoJs = require('crypto-js');",
+          "const keyId = pm.variables.get('apiKeyId');",
+          "const secret = pm.variables.get('apiKeySecret');",
+          "const full = pm.variables.replaceIn(pm.request.url.toString());",
+          "const pathAndQuery = full.replace(/^https?:\\/\\/[^\\/]+/, '');",
+          "const path = pathAndQuery.split('?')[0];",
+          "if (/\\/api\\/v1\\/(health|verify)$/.test(path)) { return; }",
+          "if (!keyId || !secret) {",
+          "    throw new Error('Set the apiKeyId and apiKeySecret variables to an application key from the portal (Developers, Applications). A test key, isk_test_, only makes test envelopes.');",
+          "}",
+          "const timestamp = Math.floor(Date.now() / 1000).toString();",
+          "const nonce = pm.variables.replaceIn('{{$guid}}');",
+          "let body = '';",
+          "if (pm.request.body && pm.request.body.mode === 'raw' && pm.request.body.raw) {",
+          "    body = pm.variables.replaceIn(pm.request.body.raw);",
+          "}",
+          "const payload = timestamp + '\\n' + nonce + '\\n' + pm.request.method.toUpperCase() + '\\n' + pathAndQuery + '\\n' + body;",
+          "const signature = cryptoJs.HmacSHA256(payload, secret).toString(cryptoJs.enc.Hex);",
+          "pm.request.headers.upsert({ key: 'X-IS-Key', value: keyId });",
+          "pm.request.headers.upsert({ key: 'X-IS-Timestamp', value: timestamp });",
+          "pm.request.headers.upsert({ key: 'X-IS-Nonce', value: nonce });",
+          "pm.request.headers.upsert({ key: 'X-IS-Signature', value: signature });"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://account.interactivesign.app/api/v1"
+    },
+    {
+      "key": "apiKeyId",
+      "value": "",
+      "description": "Your application's API Key Id from the portal, Developers, Applications."
+    },
+    {
+      "key": "apiKeySecret",
+      "value": "",
+      "description": "The key's secret. Keep it in a Postman environment or vault, never in a shared collection."
+    },
+    {
+      "key": "attachmentId",
+      "value": ""
+    },
+    {
+      "key": "bulkSendId",
+      "value": ""
+    },
+    {
+      "key": "contactId",
+      "value": ""
+    },
+    {
+      "key": "documentId",
+      "value": ""
+    },
+    {
+      "key": "envelopeId",
+      "value": ""
+    },
+    {
+      "key": "publicLinkId",
+      "value": ""
+    },
+    {
+      "key": "recipientId",
+      "value": ""
+    },
+    {
+      "key": "templateId",
+      "value": ""
+    },
+    {
+      "key": "webhookEndpointId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Public, no key. The health check standard of every Interactive Lion product. Answers `{\"status\": \"ok\", \"product\": \"Interactive Sign\", \"version\": ..., \"environment\": ..., \"database\": ..., \"time\": ...}` when the site and its database answer (time is now in Eastern with its offset), and 503 with status `database unavailable` when the database does not answer.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Account",
+      "item": [
+        {
+          "name": "The account behind the key: name, status, plan, the plan's limits (null means no limit) and features, and this month'...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/account",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account"
+              ]
+            },
+            "description": "The account behind the key: name, status, plan, the plan's limits (null means no limit) and features, and this month's usage counts. Test envelopes never count. The keys of limits, limitNames, features and featureNames are camelCase (envelopesPerMonth, bulkSend, smsCodes); each key that had an underscore is also answered under its old snake_case name (envelopes_per_month, bulk_send, sms_codes), which is deprecated and will be removed on a date announced here."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Bulk Sends",
+      "item": [
+        {
+          "name": "Send one template to many recipients",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bulk-sends",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bulk-sends"
+              ]
+            },
+            "description": "Send one template to many recipients. Body: templateId (required), and either rows (a list; each row has recipients, a list of roleKey, name, email and optionally phone, verification and accessCode, plus mergeValues and externalReference) or csv (a CSV list with a header row naming the columns {roleKey}.name, {roleKey}.email, {roleKey}.phone, merge.{key} and externalReference). Every row's envelope shares subject, message, delivery, signingOrder, expiresInDays, expiresAt, reminderDays, language, allowReassign, allowDecline, allowDownloadBeforeSign, signatureMethods, callbackUrl, metadata and lockMergeFields, and testMode. At most BulkSend.MaxRows rows (default 500). Accepts an idempotency key in the Idempotency-Key header or the idempotencyKey field; a retry with the same key returns the same bulk send and queues nothing new. Refused with 403 feature_not_in_plan when bulk send is not in the account's plan, with 403 plan_limit_reached when the rows would pass the plan's monthly envelope limit (test envelopes never count), and with 403 sending_paused while the account has been past due for 7 days. Answers 202 with the bulk send, status queued. A row whose envelope would take the account past its storage fails with errorCode storage_limit_reached. The worker then creates and sends one envelope per row with the idempotency key bulk:{bulk send id}:{row number}; GET /bulk-sends/{id} gives each row's result, sent with its envelopeId or failed with errorCode and errorMessage.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateId\": \"{{templateId}}\",\n  \"testMode\": true,\n  \"rows\": [\n    {\n      \"recipients\": [\n        {\n          \"roleKey\": \"client\",\n          \"name\": \"Test Signer\",\n          \"email\": \"signer@example.com\"\n        }\n      ],\n      \"externalReference\": \"bulk-row-1\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List this application's bulk sends, newest first (a test key sees only test bulk sends), with their counts of rows se...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/bulk-sends",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bulk-sends"
+              ]
+            },
+            "description": "List this application's bulk sends, newest first (a test key sees only test bulk sends), with their counts of rows sent and failed."
+          }
+        },
+        {
+          "name": "One bulk send with its status (queued, running or completed), counts, shared options and a result for every row: row,...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/bulk-sends/{{bulkSendId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "bulk-sends",
+                "{{bulkSendId}}"
+              ]
+            },
+            "description": "One bulk send with its status (queued, running or completed), counts, shared options and a result for every row: row, status (pending, sent or failed), envelopeId, errorCode, errorMessage, processedAt."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Business",
+      "item": [
+        {
+          "name": "The account's teams, each with id, name, its members (userId, name, email) and how many Documents and Contacts are gi...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teams",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teams"
+              ]
+            },
+            "description": "The account's teams, each with id, name, its members (userId, name, email) and how many Documents and Contacts are given to it. An API key sees every Document and Contact of the account, whatever their team; teams limit what a Sender sees in the portal. Owners and Admins manage teams in the portal."
+          }
+        },
+        {
+          "name": "The company brand: name (null shows the account's name), color (#rrggbb or null), hasLogo, logoUrl and planAllows (wh...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/company-brand",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "company-brand"
+              ]
+            },
+            "description": "The company brand: name (null shows the account's name), color (#rrggbb or null), hasLogo, logoUrl and planAllows (whether the plan includes Custom Branding). Documents sent from the portal show it, and so do an application's documents when the application has no logo or colour of its own."
+          }
+        },
+        {
+          "name": "Change the company brand",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/company-brand",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "company-brand"
+              ]
+            },
+            "description": "Change the company brand. Body: name (up to 200 characters) and color (#rrggbb, or empty to clear it); a key left out keeps its value. Answers the brand as saved. Refused with 403 feature_not_in_plan when the plan has no Custom Branding, and 422 invalid for a bad value. The logo is set in the portal.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Example Inc.\",\n  \"color\": \"#0a2f6b\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Copy to Google Drive or Dropbox: the account's connections (provider, account, folderName, connectedAt, and how many ...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cloud-copy",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cloud-copy"
+              ]
+            },
+            "description": "Copy to Google Drive or Dropbox: the account's connections (provider, account, folderName, connectedAt, and how many copies are waiting, copied and failed, with the last error) and the services this server can connect. An Owner or Admin connects one in the portal, where the person signs in to the service; each envelope completed afterwards is saved there, its sealed PDF and its certificate."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Contacts",
+      "item": [
+        {
+          "name": "List the account's contacts by name: id, name, email, phone, company, notes, createdAt and modifiedAt",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contacts?top=500",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contacts"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "top",
+                  "value": "500",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "List the account's contacts by name: id, name, email, phone, company, notes, createdAt and modifiedAt. Query: search finds words in the name, email, company or phone; top limits the count (default 500, at most 5000)."
+          }
+        },
+        {
+          "name": "Add a contact",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/contacts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contacts"
+              ]
+            },
+            "description": "Add a contact. Body: name and email (required), phone, company and notes. There is one contact per email address: an email the account already has updates that contact instead. Answers 201 with the contact and created true, or 200 with created false when an existing contact was updated. POST /envelopes can name a contact as recipients[].contactId.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Test Contact\",\n  \"email\": \"contact@example.com\",\n  \"company\": \"Example Inc.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Import contacts from CSV",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/contacts/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contacts",
+                "import"
+              ]
+            },
+            "description": "Import contacts from CSV. Body: csv, the text of a CSV file whose first line names the columns (name and email required; phone, company and notes optional). Each line is added, or updates the contact with its email. Answers the counts added and updated, and refused with each refused line and why. At most 2000 lines at a time.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"csv\": \"name,email,company\\nTest Contact,contact@example.com,Example Inc.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get one contact",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contacts/{{contactId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contacts",
+                "{{contactId}}"
+              ]
+            },
+            "description": "Get one contact."
+          }
+        },
+        {
+          "name": "Change a contact",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/contacts/{{contactId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contacts",
+                "{{contactId}}"
+              ]
+            },
+            "description": "Change a contact. Body: any of name, email, phone, company and notes; a field left out keeps its value. An email another contact already has is refused with 409.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"+15555550100\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete a contact",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contacts/{{contactId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contacts",
+                "{{contactId}}"
+              ]
+            },
+            "description": "Delete a contact. Envelopes already sent to the person are not changed."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Document Types",
+      "item": [
+        {
+          "name": "List the account's document types in their display order: id, name, color (like #1f6feb, or null), sortOrder and docu...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/document-types",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "document-types"
+              ]
+            },
+            "description": "List the account's document types in their display order: id, name, color (like #1f6feb, or null), sortOrder and documentCount. A Document and an envelope sent from one name their type by this id as documentTypeId."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Documents",
+      "item": [
+        {
+          "name": "List the Documents linked to this application, by name, with their type, source (pdf or html), files, pages, roles an...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "documents"
+              ],
+              "query": [
+                {
+                  "key": "documentTypeId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "List the Documents linked to this application, by name, with their type, source (pdf or html), files, pages, roles and fields. Query: documentTypeId to show one document type, search for words in the name or description. Documents made in the portal with no application are not listed; the portal can link one to an application."
+          }
+        },
+        {
+          "name": "Create a Document linked to this application",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "documents"
+              ]
+            },
+            "description": "Create a Document linked to this application. Body: name (required), description, documentTypeId (from GET /document-types), and documents: one to ten files, each a PDF as name and contentBase64, or HTML as name and html (or contentBase64 with contentType text/html), which is turned into a PDF once with the same limits as POST /envelopes. roles and fields as in POST /templates are optional here. Answers 201 with the Document. Refused with 403 plan_limit_reached when the plan's template limit is used up, since a Document counts as a template, and with 403 storage_limit_reached when the account's storage is full.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sample Document\",\n  \"documents\": [\n    {\n      \"name\": \"Sample Agreement\",\n      \"html\": \"<h1>Sample</h1><p>[sig|req|signer1]</p>\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get one Document with its files, roles, fields, merge keys, type and source",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/documents/{{documentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}"
+              ]
+            },
+            "description": "Get one Document with its files, roles, fields, merge keys, type and source."
+          }
+        },
+        {
+          "name": "Change a Document",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/documents/{{documentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}"
+              ]
+            },
+            "description": "Change a Document. Body: any of name, description, subject, message, documentTypeId (empty removes the type), documents (replaces the files and with them the roles and fields), roles and fields. Envelopes already sent from it are not changed.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete a Document",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/documents/{{documentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}"
+              ]
+            },
+            "description": "Delete a Document. Envelopes already sent from it keep their own copy of every file."
+          }
+        },
+        {
+          "name": "Download a Document's first file as the PDF signers see",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/documents/{{documentId}}/file",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}",
+                "file"
+              ]
+            },
+            "description": "Download a Document's first file as the PDF signers see."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Envelopes",
+      "item": [
+        {
+          "name": "Create an envelope from one to ten PDF documents and send it (send defaults to true)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes"
+              ]
+            },
+            "description": "Create an envelope from one to ten PDF documents and send it (send defaults to true). Fields come from Dropbox Sign text tags in the documents (fieldPlacement tags, the default) or from a fields list (fieldPlacement coordinates). Accepts an idempotency key in the Idempotency-Key header or the idempotencyKey field; a retry with the same key returns the first response and creates nothing. Refused with 422 card_number_found when a document holds a full card number, and with 403 plan_limit_reached when the account's monthly envelope limit is used up. Test envelopes never count. Refused with 403 sending_paused while the account has been past due for 7 days; envelopes already sent can still be signed and viewed. Refused with 403 storage_limit_reached when storing its documents would take the account past its storage (the plan's storage plus any Extra Storage); envelopes already sent are still signed and sealed. Answers 201 with the envelope.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"Please sign the sample agreement\",\n  \"message\": \"This is a test envelope sent from the Interactive Sign API.\",\n  \"delivery\": \"email\",\n  \"testMode\": true,\n  \"externalReference\": \"sample-001\",\n  \"documents\": [\n    {\n      \"name\": \"Sample Agreement\",\n      \"html\": \"<h1>Sample Agreement</h1><p>I agree to the sample terms.</p><p>Signature: [sig|req|signer1]</p><p>Date: [date|req|signer1]</p>\"\n    }\n  ],\n  \"recipients\": [\n    {\n      \"name\": \"Test Signer\",\n      \"email\": \"signer@example.com\",\n      \"role\": \"signer\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List this application's envelopes, newest first (a test key sees only test envelopes)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes?status=Sent&top=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "Sent",
+                  "disabled": false
+                },
+                {
+                  "key": "externalReference",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "top",
+                  "value": "100",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "List this application's envelopes, newest first (a test key sees only test envelopes). Query filters: status, externalReference, from and to (ISO dates), top (1 to 500, default 100)."
+          }
+        },
+        {
+          "name": "Get one envelope with its documents, recipients, fields and status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}"
+              ]
+            },
+            "description": "Get one envelope with its documents, recipients, fields and status. This is the polling fallback for webhooks."
+          }
+        },
+        {
+          "name": "Send a draft envelope (one created with send false)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "send"
+              ]
+            },
+            "description": "Send a draft envelope (one created with send false). The plan limit is checked here, and it is refused with 403 sending_paused while the account has been past due for 7 days.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Void an envelope that is not finished",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/void",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "void"
+              ]
+            },
+            "description": "Void an envelope that is not finished. Body: reason (required). Unused signing URLs stop working.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Sent by mistake\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Send an envelope again: a new envelope of this application with the same documents (their originals), people, fields,...",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/resend",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "resend"
+              ]
+            },
+            "description": "Send an envelope again: a new envelope of this application with the same documents (their originals), people, fields, subject, message, signing order, delivery and language, sent now. Allowed once the envelope is Completed, Declined, Voided or Expired; refused with 409 wrong_state while it is a draft or still out for signing, and 410 purged when its documents are gone. Answers 201 with the new envelope. Counts like any send. Edit and Resend: with body send false the copy is made as a Draft and nothing is sent; void it, or send it with POST /envelopes/{id}/send. To change people or fields first, read the draft with GET /envelopes/{id} and its files, and create a new envelope with POST /envelopes.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"send\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get a short lived, single use embedded signing URL for one signer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/signing-url",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "signing-url"
+              ]
+            },
+            "description": "Get a short lived, single use embedded signing URL for one signer. Body: recipientId (required), productUserId (the product's own user id, recorded in the audit trail as the product session verification). Open the URL with interactive-sign.js on a page whose domain is listed for the application; test envelopes skip the domain check.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipientId\": \"{{recipientId}}\",\n  \"productUserId\": \"user-123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get a signing link for one signer or approver of an email or link delivery envelope, for the product to deliver itsel...",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/recipient-link",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "recipient-link"
+              ]
+            },
+            "description": "Get a signing link for one signer or approver of an email or link delivery envelope, for the product to deliver itself (link delivery) or show again. Body: recipientId (required). The link opens the landing page, which uses it up only when the signer chooses Open Document; it lasts EmailLink.LifetimeDays (default 30) or until the envelope expires. Embedded envelopes use signing-url instead.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipientId\": \"{{recipientId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Email a reminder now to every signer and approver of an email delivery envelope whose turn it is and who has not fini...",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/remind",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "remind"
+              ]
+            },
+            "description": "Email a reminder now to every signer and approver of an email delivery envelope whose turn it is and who has not finished. Answers reminded, the number queued.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Correct a recipient's name or email before they finish",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/recipients/{{recipientId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "recipients",
+                "{{recipientId}}"
+              ]
+            },
+            "description": "Correct a recipient's name or email before they finish. Body: name, email (either or both). Their unused links stop working; on an email delivery envelope a recipient already invited gets a new invitation at the new address.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Corrected Name\",\n  \"email\": \"corrected@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Hand off retention: confirm that the product has downloaded and stored the final file",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/handoff-confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "handoff-confirm"
+              ]
+            },
+            "description": "Hand off retention: confirm that the product has downloaded and stored the final file. Body: sha256 (the SHA-256 of the final file, which must match finalSha256). The worker then erases the stored bytes of every file of the envelope. Rows, hashes and the audit trail stay, so the public verify page still recognizes the final file. Refused with 409 unless the application's retention mode is handoff.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sha256\": \"<sha256 of the final file>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "The emails of this envelope: kind (invitation, reminder, relink, email_code, completed, declined, voided, expired), r...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/emails",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "emails"
+              ]
+            },
+            "description": "The emails of this envelope: kind (invitation, reminder, relink, email_code, completed, declined, voided, expired), recipient, address, subject, status (queued, sent, delivered, bounced, failed, suppressed) and times. Never a link or a code."
+          }
+        },
+        {
+          "name": "Download the final sealed PDF: every document with its fields applied, then the certificate of completion, sealed wit...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/files/final",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "files",
+                "final"
+              ]
+            },
+            "description": "Download the final sealed PDF: every document with its fields applied, then the certificate of completion, sealed with a PAdES signature. Available once status is Completed."
+          }
+        },
+        {
+          "name": "Download the certificate of completion alone, sealed",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/files/certificate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "files",
+                "certificate"
+              ]
+            },
+            "description": "Download the certificate of completion alone, sealed."
+          }
+        },
+        {
+          "name": "Download an original document as signers saw it (scripts and embedded files removed)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/files/original",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "files",
+                "original"
+              ],
+              "query": [
+                {
+                  "key": "documentId",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Download an original document as signers saw it (scripts and embedded files removed). Query: documentId (default the first document)."
+          }
+        },
+        {
+          "name": "The envelope's audit trail, oldest first, each event with the exact fields that are hashed and its previousHash and r...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/audit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "audit"
+              ]
+            },
+            "description": "The envelope's audit trail, oldest first, each event with the exact fields that are hashed and its previousHash and rowHash."
+          }
+        },
+        {
+          "name": "Webhook deliveries queued for this envelope, each with its attempts, so a product can see what was sent and when it w...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/webhook-deliveries",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "webhook-deliveries"
+              ]
+            },
+            "description": "Webhook deliveries queued for this envelope, each with its attempts, so a product can see what was sent and when it will be retried."
+          }
+        },
+        {
+          "name": "Get a single use in person signing link: a host opens it on their own device (a tablet at a counter, for example) and...",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/in-person-url",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "in-person-url"
+              ]
+            },
+            "description": "Get a single use in person signing link: a host opens it on their own device (a tablet at a counter, for example) and hands the device to the signer. Body: recipientId (required), host (required): type product_user (with name and productUserId), or account_user (with the email of a user of this account; name defaults to theirs). The host is named in the audit trail and on the certificate, and their presence is the signer's verification, so no email or SMS code is asked for. The link lasts InPerson.LinkLifetimeSeconds (default 3600) and opens a page that cannot be framed.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipientId\": \"{{recipientId}}\",\n  \"host\": {\n    \"type\": \"product_user\",\n    \"name\": \"Front Desk\",\n    \"productUserId\": \"user-123\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "The attachments requested from this envelope's signers, each with whether it was uploaded and the file's name, type, ...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "attachments"
+              ]
+            },
+            "description": "The attachments requested from this envelope's signers, each with whether it was uploaded and the file's name, type, size and SHA-256."
+          }
+        },
+        {
+          "name": "Download one uploaded attachment (a PDF, PNG or JPEG, as the signer sent it, with any PDF script removed)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/attachments/{{attachmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "attachments",
+                "{{attachmentId}}"
+              ]
+            },
+            "description": "Download one uploaded attachment (a PDF, PNG or JPEG, as the signer sent it, with any PDF script removed). Answers 409 not_ready until it is uploaded and 410 purged after retention erased it."
+          }
+        },
+        {
+          "name": "The SMS of this envelope (verification codes): recipient, masked phone number, status (queued, sent, failed, suppress...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/envelopes/{{envelopeId}}/sms",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "envelopes",
+                "{{envelopeId}}",
+                "sms"
+              ]
+            },
+            "description": "The SMS of this envelope (verification codes): recipient, masked phone number, status (queued, sent, failed, suppressed), provider and times. Never a code."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Public Links",
+      "item": [
+        {
+          "name": "The account's public signing links, newest first: id, url (the address to share), title, documentId, documentName, te...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/public-links",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "public-links"
+              ],
+              "query": [
+                {
+                  "key": "documentId",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "The account's public signing links, newest first: id, url (the address to share), title, documentId, documentName, testMode, active, state (Open, Off, Ended or Used Up), endsAt, maxUses, uses and createdAt. Query documentId lists one Document's links."
+          }
+        },
+        {
+          "name": "Make a public signing link on a saved Document that has exactly one signer with their fields placed (otherwise 422 do...",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/public-links",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "public-links"
+              ]
+            },
+            "description": "Make a public signing link on a saved Document that has exactly one signer with their fields placed (otherwise 422 document_not_ready). Body: documentId, and optional title (default the Document's name), testMode (default false), endsAt (a date and time in UTC) and maxUses. Anyone with the url gives a name and an email and signs their own envelope, sent from the account with the link's test mode; each counts toward the plan like any send. Answers 201 with the link.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"documentId\": \"{{documentId}}\",\n  \"title\": \"Sample Public Link\",\n  \"testMode\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Change a public link",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/public-links/{{publicLinkId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "public-links",
+                "{{publicLinkId}}"
+              ]
+            },
+            "description": "Change a public link. Body: any of title, testMode, active (false turns it off), endsAt (null for no end) and maxUses (null for no limit). Answers the link.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete a public link",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/public-links/{{publicLinkId}}/remove",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "public-links",
+                "{{publicLinkId}}",
+                "remove"
+              ]
+            },
+            "description": "Delete a public link. Its address stops working; envelopes already made from it are not changed.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sending Defaults",
+      "item": [
+        {
+          "name": "The account's sending defaults: reminderDays (reminders every this many days, or null for none), expiresInDays (envel...",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/sending-defaults",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sending-defaults"
+              ]
+            },
+            "description": "The account's sending defaults: reminderDays (reminders every this many days, or null for none), expiresInDays (envelopes expire after this many days, or null for none) and notifySender (true unless turned off: the portal user who sent an envelope gets the completed, declined and expired emails). Documents sent from the portal start with them; an application's envelopes keep the application's own defaults (default.reminderDays and default.expiresInDays in its settings)."
+          }
+        },
+        {
+          "name": "Change the account's sending defaults",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sending-defaults",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sending-defaults"
+              ]
+            },
+            "description": "Change the account's sending defaults. Body: reminderDays (a whole number from 1 to 60, or null for none), expiresInDays (1 to 365, or null for none) and notifySender (true or false); a key left out keeps its value. Answers the defaults as saved. Refused with 422 invalid for any other value.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reminderDays\": 3,\n  \"expiresInDays\": 30,\n  \"notifySender\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Templates",
+      "item": [
+        {
+          "name": "Create a template",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "templates"
+              ]
+            },
+            "description": "Create a template. Body: name (required), description, subject and message (the defaults for envelopes made from it), documents (one to ten PDFs as name and contentBase64), roles (key, name, role signer, approver or viewer, routingOrder, verification) and fields (documentIndex, roleKey, type, page, x, y, width and height in PDF points from the page's top left corner, required, label, mergeKey, defaultValue, readOnly). Only signer roles take fields. A mergeKey goes on a text, name, email, company or title field. Answers 201 with the template. Refused with 403 plan_limit_reached when the plan's template limit is used up, and with 403 storage_limit_reached when the account's storage is full.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sample Template\",\n  \"documents\": [\n    {\n      \"name\": \"agreement.pdf\",\n      \"contentBase64\": \"<base64 PDF>\"\n    }\n  ],\n  \"roles\": [\n    {\n      \"key\": \"client\",\n      \"name\": \"Client\",\n      \"role\": \"signer\",\n      \"routingOrder\": 1\n    }\n  ],\n  \"fields\": [\n    {\n      \"documentIndex\": 0,\n      \"roleKey\": \"client\",\n      \"type\": \"signature\",\n      \"page\": 1,\n      \"x\": 72,\n      \"y\": 600,\n      \"width\": 180,\n      \"height\": 40,\n      \"required\": true\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List this application's templates by name, with their role and field counts",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "templates"
+              ]
+            },
+            "description": "List this application's templates by name, with their role and field counts."
+          }
+        },
+        {
+          "name": "Get one template with its documents, roles, fields and the merge keys an envelope can fill",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/templates/{{templateId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "templates",
+                "{{templateId}}"
+              ]
+            },
+            "description": "Get one template with its documents, roles, fields and the merge keys an envelope can fill."
+          }
+        },
+        {
+          "name": "Change a template",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/templates/{{templateId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "templates",
+                "{{templateId}}"
+              ]
+            },
+            "description": "Change a template. Body: any of name, description, subject, message. documents replaces the documents; roles and fields together replace the roles and fields. Envelopes already made are not changed.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete a template",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/templates/{{templateId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "templates",
+                "{{templateId}}"
+              ]
+            },
+            "description": "Delete a template. Envelopes already made from it keep their own copy of every document."
+          }
+        },
+        {
+          "name": "Download one document of a template as a PDF",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/templates/{{templateId}}/documents/{{documentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "templates",
+                "{{templateId}}",
+                "documents",
+                "{{documentId}}"
+              ]
+            },
+            "description": "Download one document of a template as a PDF."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verify",
+      "item": [
+        {
+          "name": "Verify a signed PDF or its SHA-256",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "verify"
+              ]
+            },
+            "description": "Public, no key. Send the PDF itself (Content-Type application/pdf) or JSON with sha256. Answers whether it matches a completed envelope, when it was completed and sealed, and, for a PDF, whether the seal is intact and covers the whole file. Rate limited per IP address.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sha256\": \"<sha256 of a signed PDF>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Webhook Endpoints",
+      "item": [
+        {
+          "name": "Create a webhook endpoint",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhook-endpoints",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhook-endpoints"
+              ]
+            },
+            "description": "Create a webhook endpoint. Body: url (https), eventKinds (optional list; empty means every event). Answers 201 with signingSecret, shown only this once.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://example.com/interactive-sign/webhook\",\n  \"eventKinds\": [\n    \"envelope.completed\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List the application's webhook endpoints (secrets are never returned)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhook-endpoints",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhook-endpoints"
+              ]
+            },
+            "description": "List the application's webhook endpoints (secrets are never returned)."
+          }
+        },
+        {
+          "name": "Rotate an endpoint's signing secret",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhook-endpoints/{{webhookEndpointId}}/rotate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhook-endpoints",
+                "{{webhookEndpointId}}",
+                "rotate"
+              ]
+            },
+            "description": "Rotate an endpoint's signing secret. Answers with the new signingSecret and signingKeyId, shown only this once; deliveries from now on use it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete an endpoint (soft delete)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhook-endpoints/{{webhookEndpointId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhook-endpoints",
+                "{{webhookEndpointId}}"
+              ]
+            },
+            "description": "Delete an endpoint (soft delete). No further deliveries are queued for it."
+          }
+        },
+        {
+          "name": "Queue a webhook.test event to the endpoint, delivered by the worker like any other event",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhook-endpoints/{{webhookEndpointId}}/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhook-endpoints",
+                "{{webhookEndpointId}}",
+                "test"
+              ]
+            },
+            "description": "Queue a webhook.test event to the endpoint, delivered by the worker like any other event.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "name": "interactive-sign",
+  "version": "0.1.0",
+  "description": "Node.js client for the Interactive Sign electronic signature API: signed requests, envelopes, templates, embedded signing and webhook verification.",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "e-signature",
+    "esignature",
+    "electronic-signature",
+    "digital-signature",
+    "pdf",
+    "signing",
+    "interactive-sign",
+    "api-client"
+  ],
+  "homepage": "https://www.interactivesign.app/developers/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/interactivelion/interactive-sign-samples.git"
+  },
+  "bugs": {
+    "email": "support@interactivesign.app"
+  },
+  "author": "Interactive Lion",
+  "license": "MIT"
+}
